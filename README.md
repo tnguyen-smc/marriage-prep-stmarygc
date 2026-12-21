@@ -13,7 +13,7 @@ onto their device, then choose that file in the app and hit **Save**,
 which uploads it straight over that couple's copy in Drive. There's no
 PDF-parsing library in this app at all — the browser does all the actual
 form-filling work, and the app's job is just to show the couple's copy and
-save whatever comes back.
+save whatever comes back..
 
 Couples and templates are stored in a real Google Sheet. Uploaded PDFs live
 in a real Google Drive folder. Login is real Google OAuth.
