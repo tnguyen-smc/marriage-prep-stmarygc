@@ -34,13 +34,13 @@ export async function uploadFile(auth, filename, mimeType, buffer, folderId) {
 }
 
 /** Streams a Drive file's bytes straight into an Express response. */
-export async function downloadFileStream(auth, fileId, res) {
+export async function downloadFileStream(auth, fileId, res, contentType = "application/pdf") {
   const drive = driveClient(auth);
   const driveRes = await drive.files.get(
     { fileId, alt: "media", ...SHARED_DRIVE_SUPPORT },
     { responseType: "stream" }
   );
-  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Type", contentType);
   // Never let a browser (or any intermediary) cache a PDF response and
   // silently reuse it later — especially important right after a bad
   // response (e.g. one cut short by a memory-limited restart), which
@@ -152,4 +152,18 @@ export async function updateFileBytes(auth, fileId, buffer) {
     media: { mimeType: "application/pdf", body: Readable.from(buffer) },
     ...SHARED_DRIVE_SUPPORT,
   });
+}
+/** Renames a Drive file in place. Used to label a template's previous
+ *  master PDF as "(replaced <date>)" when a new version is uploaded in
+ *  Settings, so the old file stays in Drive but is easy to tell apart. */
+export async function renameFile(auth, fileId, name) {
+  const drive = driveClient(auth);
+  await drive.files.update({ fileId, requestBody: { name }, ...SHARED_DRIVE_SUPPORT });
+}
+
+/** Returns a Drive file's current name (or "" if it can't be read). */
+export async function getFileName(auth, fileId) {
+  const drive = driveClient(auth);
+  const res = await drive.files.get({ fileId, fields: "name", ...SHARED_DRIVE_SUPPORT });
+  return res.data.name || "";
 }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { ChevronLeft, Upload, FileText, Trash2, Save, Plus, FolderOpen, Check } from "lucide-react";
+import { ChevronLeft, Upload, FileText, Trash2, Save, Plus, FolderOpen, Check, RefreshCw } from "lucide-react";
 import { ink, bronze, sage, brick, FONT_SERIF, FONT_SANS, inputStyle } from "../theme.js";
 import { Field } from "./Shared.jsx";
 import { api } from "../api.js";
@@ -85,6 +85,38 @@ function TemplateRow({ template, onRenamed, onDeleted }) {
   // half-fold booklet printing. Off unless someone turns it on here.
   const [booklet, setBooklet] = useState(!!template.booklet);
   const [saving, setSaving] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [replaced, setReplaced] = useState(false);
+  const [replaceError, setReplaceError] = useState(null);
+  const replaceInputRef = useRef(null);
+
+  // Upload a new version of this form's PDF. Couples who already opened
+  // the form keep their own copy and answers; only couples opening it
+  // for the first time from now on get the new version.
+  const handleReplaceFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const ok = confirm(
+      `Upload "${file.name}" as the new version of "${template.title}"?\n\n` +
+      `Couples who have already opened this form keep their current copy and answers. ` +
+      `Only couples who open it for the first time from now on will get the new version.\n\n` +
+      `The old PDF stays in the templates folder in Drive, marked "(replaced)".`
+    );
+    if (!ok) return;
+    setReplacing(true);
+    setReplaceError(null);
+    try {
+      await api.templates.replaceFile(template.id, file);
+      setReplaced(true);
+      setTimeout(() => setReplaced(false), 6000);
+      onRenamed();
+    } catch (err) {
+      setReplaceError(err.message);
+    } finally {
+      setReplacing(false);
+    }
+  };
 
   // Same stale-state issue as PriestRow above — resync on every update.
   useEffect(() => {
@@ -125,6 +157,7 @@ function TemplateRow({ template, onRenamed, onDeleted }) {
           />
           <div className="text-[11px] mt-0.5" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>
             Uploaded {new Date(template.createdAt).toLocaleDateString()}
+            {template.updatedAt && <> · New version {new Date(template.updatedAt).toLocaleDateString()}</>}
           </div>
         </div>
         <button
@@ -153,6 +186,29 @@ function TemplateRow({ template, onRenamed, onDeleted }) {
           Print as a half-fold booklet
         </span>
       </label>
+
+      <div className="mt-2 ml-7">
+        <input ref={replaceInputRef} type="file" accept="application/pdf" onChange={handleReplaceFile} className="hidden" />
+        <button
+          onClick={() => replaceInputRef.current?.click()}
+          disabled={replacing}
+          className="flex items-center gap-1.5 text-[12px] hover:underline"
+          style={{ color: "#6E675C", fontFamily: FONT_SANS }}
+          title="Upload an updated PDF. Couples who already opened this form keep their current copy."
+        >
+          <RefreshCw size={12} />
+          {replacing ? "Uploading new version…" : "Upload new version"}
+        </button>
+        {replaced && (
+          <div className="flex items-center gap-1.5 mt-1.5 text-[12px]" style={{ color: sage, fontFamily: FONT_SANS }}>
+            <Check size={13} />
+            New version saved. Couples who already have this form keep theirs.
+          </div>
+        )}
+        {replaceError && (
+          <div className="mt-1.5 text-[12px]" style={{ color: brick, fontFamily: FONT_SANS }}>{replaceError}</div>
+        )}
+      </div>
     </div>
   );
 }

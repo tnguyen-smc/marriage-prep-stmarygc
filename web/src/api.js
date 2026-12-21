@@ -84,6 +84,14 @@ export const api = {
     update: (id, payload) => apiFetch(`/api/templates/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
     rename: (id, title) => apiFetch(`/api/templates/${id}`, { method: "PUT", body: JSON.stringify({ title }) }),
     remove: (id) => apiFetch(`/api/templates/${id}`, { method: "DELETE" }),
+    // Uploads a new version of a template's PDF. Couples who already have
+    // their own copy keep it; only couples opening the form for the first
+    // time from now on get the new version.
+    replaceFile: (id, file) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      return apiFetch(`/api/templates/${id}/file`, { method: "PUT", body: fd });
+    },
     fetchBytes: async (id) => {
       const res = await fetch(`${API_URL}/api/templates/${id}/file`, { credentials: "include" });
       if (!res.ok) throw new Error(await readErrorMessage(res));
@@ -119,6 +127,23 @@ export const api = {
         return apiFetch(`/api/couples/${coupleId}/documents`, { method: "POST", body: fd });
       },
       remove: (coupleId, docId) => apiFetch(`/api/couples/${coupleId}/documents/${docId}`, { method: "DELETE" }),
+    },
+ 
+    // One photo per couple, stored in the couple's Drive folder.
+    photo: {
+      upload: (coupleId, blob, filename = "photo.jpg") => {
+        const fd = new FormData();
+        fd.append("photo", blob, filename);
+        return apiFetch(`/api/couples/${coupleId}/photo`, { method: "POST", body: fd });
+      },
+      remove: (coupleId) => apiFetch(`/api/couples/${coupleId}/photo`, { method: "DELETE" }),
+      // Returns an object URL for an <img>, fetched with the session
+      // cookie (a plain <img src> to the API can't be relied on to send it).
+      fetchUrl: async (coupleId) => {
+        const res = await fetch(`${API_URL}/api/couples/${coupleId}/photo`, { credentials: "include" });
+        if (!res.ok) throw new Error(await readErrorMessage(res));
+        return URL.createObjectURL(await res.blob());
+      },
     },
  
     // Creates a real Google Calendar event: the couple is the guest, and

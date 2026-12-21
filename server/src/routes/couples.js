@@ -20,7 +20,7 @@ const HEADER = [
   "templateIds", "templateData", "priest",
   "archived", "archivedReason", "archivedAt",
   "templateCopies", "documents", "coupleDriveFolderId", "checklist",
-  "customForms",
+  "customForms", "photoFileId",
 ];
 
 // JSON-blob columns (templateData, templateCopies, documents) keep the
@@ -221,6 +221,7 @@ router.post("/", requireAuth, async (req, res) => {
       coupleDriveFolderId: "",
       checklist: JSON.stringify({ requirements: {}, meetings: {} }),
       customForms: "[]",
+      photoFileId: "",
     };
     await appendRow(req.oauth2Client, TAB, HEADER, row);
     res.json(parseRow(row));
@@ -329,6 +330,71 @@ router.put(
     }
   }
 );
+
+/* ---------- Couple photo ----------
+   One photo per couple, stored as an image file in the couple's own Drive
+   subfolder. The browser shrinks it before upload, so these stay small.
+   Uploading a new photo deletes the previous one. ---------- */
+
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
+
+router.get("/:idOrSlug/photo", requireAuth, async (req, res) => {
+  try {
+    const match = await findCouple(req.oauth2Client, req.params.idOrSlug);
+    if (!match) return res.status(404).json({ error: "Couple not found" });
+    if (!match.photoFileId) return res.status(404).json({ error: "No photo" });
+    await downloadFileStream(req.oauth2Client, match.photoFileId, res, "image/jpeg");
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) res.status(500).json({ error: e.message });
+  }
+});
+
+router.post("/:idOrSlug/photo", requireAuth, photoUpload.single("photo"), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: "No photo uploaded" });
+    if (!/^image\//.test(req.file.mimetype)) return res.status(400).json({ error: "That file isn't an image" });
+    const match = await findCouple(req.oauth2Client, req.params.idOrSlug);
+    if (!match) return res.status(404).json({ error: "Couple not found" });
+
+    // ensureCoupleFolder updates match.coupleDriveFolderId in place, so
+    // the save below keeps the folder id.
+    const folderId = await ensureCoupleFolder(req.oauth2Client, match);
+    const ext = req.file.mimetype === "image/png" ? "png" : "jpg";
+    const { id: photoFileId } = await uploadFile(
+      req.oauth2Client,
+      `Couple photo - ${match.groom} & ${match.bride}.${ext}`,
+      req.file.mimetype,
+      req.file.buffer,
+      folderId
+    );
+
+    const oldPhotoId = match.photoFileId;
+    const saved = await saveRow(req.oauth2Client, { ...match, photoFileId });
+    if (oldPhotoId) await deleteFile(req.oauth2Client, oldPhotoId).catch(() => {});
+    res.json(parseRow(saved));
+  } catch (e) {
+    console.error(e);
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+router.delete("/:idOrSlug/photo", requireAuth, async (req, res) => {
+  try {
+    const match = await findCouple(req.oauth2Client, req.params.idOrSlug);
+    if (!match) return res.status(404).json({ error: "Couple not found" });
+    const oldPhotoId = match.photoFileId;
+    const saved = await saveRow(req.oauth2Client, { ...match, photoFileId: "" });
+    if (oldPhotoId) await deleteFile(req.oauth2Client, oldPhotoId).catch(() => {});
+    res.json(parseRow(saved));
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
 
 /* ---------- Supporting documents (baptism certs, scans, etc.) ---------- */
 
@@ -498,6 +564,7 @@ router.post("/import", requireAuth, requireAdmin, async (req, res) => {
       coupleDriveFolderId: folderId,
       checklist: JSON.stringify({ requirements: {}, meetings: {} }),
       customForms: JSON.stringify(customForms),
+      photoFileId: "",
     };
     await appendRow(req.oauth2Client, TAB, HEADER, row);
 
