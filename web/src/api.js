@@ -139,8 +139,10 @@ export const api = {
       remove: (coupleId) => apiFetch(`/api/couples/${coupleId}/photo`, { method: "DELETE" }),
       // Returns an object URL for an <img>, fetched with the session
       // cookie (a plain <img src> to the API can't be relied on to send it).
-      fetchUrl: async (coupleId) => {
-        const res = await fetch(`${API_URL}/api/couples/${coupleId}/photo`, { credentials: "include" });
+      // Fetched by Drive file id, which changes whenever the photo does.
+      // See data/photoCache.js, which shares these between screens.
+      fetchUrl: async (photoFileId) => {
+        const res = await fetch(`${API_URL}/api/couples/photos/${encodeURIComponent(photoFileId)}`, { credentials: "include" });
         if (!res.ok) throw new Error(await readErrorMessage(res));
         return URL.createObjectURL(await res.blob());
       },

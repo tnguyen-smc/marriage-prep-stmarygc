@@ -34,7 +34,7 @@ export async function uploadFile(auth, filename, mimeType, buffer, folderId) {
 }
 
 /** Streams a Drive file's bytes straight into an Express response. */
-export async function downloadFileStream(auth, fileId, res, contentType = "application/pdf") {
+export async function downloadFileStream(auth, fileId, res, contentType = "application/pdf", cacheControl = "no-store") {
   const drive = driveClient(auth);
   const driveRes = await drive.files.get(
     { fileId, alt: "media", ...SHARED_DRIVE_SUPPORT },
@@ -46,7 +46,7 @@ export async function downloadFileStream(auth, fileId, res, contentType = "appli
   // response (e.g. one cut short by a memory-limited restart), which
   // could otherwise keep being served from cache even once the
   // underlying file is fine again.
-  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Cache-Control", cacheControl);
 
   await new Promise((resolve, reject) => {
     // If the Drive read stream dies partway through (network blip, the

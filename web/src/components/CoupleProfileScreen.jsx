@@ -302,7 +302,6 @@ export default function CoupleProfileScreen({ couple, templates, priests, isAdmi
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-4 border-b" style={{ borderColor: "#E4DDD0", background: "#FFFFFF" }}>
         <div className="flex items-center gap-4 min-w-0">
           <button onClick={onBack} className="p-2 rounded-full hover:bg-black/5 flex-shrink-0"><ChevronLeft size={20} color={ink} /></button>
-          <CouplePhoto couple={couple} onCoupleUpdated={onCoupleUpdated} />
           <div className="min-w-0">
             <div className="text-[21px] leading-tight truncate" style={{ fontFamily: FONT_SERIF, color: ink }}>
               {couple.groom} &amp; {couple.bride}
@@ -344,59 +343,80 @@ export default function CoupleProfileScreen({ couple, templates, priests, isAdmi
         {/* Details */}
         <section>
           <h2 className="text-[16px] mb-4" style={{ fontFamily: FONT_SANS, color: ink, fontWeight: 600 }}>Details of Couple</h2>
-          <div className="rounded-lg border" style={{ borderColor: "#E4DDD0", background: "#FFFFFF" }}>
-            {!detailsExpanded ? (
-              <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <div className="text-[12px] mb-1" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Groom</div>
-                  <div className="text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.groom || "—"}</div>
-                </div>
-                <div>
-                  <div className="text-[12px] mb-1" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Bride</div>
-                  <div className="text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.bride || "—"}</div>
-                </div>
-                <div>
-                  <div className="text-[12px] mb-1" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Priest</div>
-                  <div className="text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.priest || "—"}</div>
-                </div>
-              </div>
-            ) : (
-              <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <EditableField label="Groom" value={couple.groom} onSave={(v) => patch({ groom: v })} />
-                <EditableField label="Bride" value={couple.bride} onSave={(v) => patch({ bride: v })} />
-                <EditableField label="Groom's email" value={couple.groomEmail} icon={<Mail size={12} />} onSave={(v) => patch({ groomEmail: v })} />
-                <EditableField label="Bride's email" value={couple.brideEmail} icon={<Mail size={12} />} onSave={(v) => patch({ brideEmail: v })} />
-                <EditableField label="Groom's phone" value={couple.groomPhone} icon={<Phone size={12} />} onSave={(v) => patch({ groomPhone: v })} />
-                <EditableField label="Bride's phone" value={couple.bridePhone} icon={<Phone size={12} />} onSave={(v) => patch({ bridePhone: v })} />
-                <DetailDateField label="Started prep" value={couple.prepStartDate} icon={<Calendar size={12} />} onSave={(v) => patch({ prepStartDate: v })} />
-                <DetailDateField label="Wedding date" value={couple.weddingDate} icon={<Calendar size={12} />} onSave={(v) => patch({ weddingDate: v })} />
-                <DetailDateField label="Last appointment" value={couple.lastAppointment} icon={<Calendar size={12} />} onSave={(v) => patch({ lastAppointment: v })} />
-                {isAdmin ? (
-                  <div>
-                    <div className="text-[12px] mb-1" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Priest</div>
-                    <select value={couple.priest || ""} onChange={(e) => patch({ priest: e.target.value })} style={{ ...inputStyle, fontSize: "15px" }}>
-                      <option value="">— Select a priest —</option>
-                      {priests.filter((p) => p.name.trim()).map((p) => (
-                        <option key={p.id} value={p.name}>{p.name} ({p.title})</option>
-                      ))}
-                    </select>
+          <div
+            className={`rounded-lg border p-5 flex flex-col sm:flex-row gap-5 ${detailsExpanded ? "sm:items-start" : "sm:items-center"}`}
+            style={{ borderColor: "#E4DDD0", background: "#FFFFFF" }}
+          >
+            {/* Photo on the left. Click to add, or to view / change it. */}
+            <div className="flex justify-center sm:block flex-shrink-0">
+              <CouplePhoto couple={couple} onCoupleUpdated={onCoupleUpdated} size={104} />
+            </div>
+
+            <div className="flex-1 min-w-0">
+              {!detailsExpanded ? (
+                <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-12">
+                  <div className="space-y-3 min-w-0">
+                    <div>
+                      <div className="text-[12px] mb-0.5" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Groom</div>
+                      <div className="text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.groom || "—"}</div>
+                    </div>
+                    <div>
+                      <div className="text-[12px] mb-0.5" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Bride</div>
+                      <div className="text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.bride || "—"}</div>
+                    </div>
                   </div>
-                ) : (
-                  <div>
-                    <div className="text-[12px] mb-1" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Priest</div>
-                    <div className="px-3 py-2.5 text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.priest || "—"}</div>
+                  <div className="min-w-0">
+                    <div className="text-[12px] mb-0.5" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Priest</div>
+                    <div className="text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.priest || "—"}</div>
                   </div>
-                )}
-              </div>
-            )}
-            <div className="flex justify-end px-5 pb-4">
-              <button
-                onClick={() => setDetailsExpanded((v) => !v)}
-                className="flex items-center gap-1.5 text-[12px]"
-                style={{ color: "#6E675C", fontFamily: FONT_SANS }}
-              >
-                {detailsExpanded ? <><ChevronUp size={13} /> View less</> : <><ChevronDown size={13} /> View more</>}
-              </button>
+                  <button
+                    onClick={() => setDetailsExpanded(true)}
+                    className="sm:ml-auto self-end flex items-center gap-1.5 text-[12px]"
+                    style={{ color: "#6E675C", fontFamily: FONT_SANS }}
+                  >
+                    <ChevronDown size={13} /> View more
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <EditableField label="Groom" value={couple.groom} onSave={(v) => patch({ groom: v })} />
+                    <EditableField label="Bride" value={couple.bride} onSave={(v) => patch({ bride: v })} />
+                    <EditableField label="Groom's email" value={couple.groomEmail} icon={<Mail size={12} />} onSave={(v) => patch({ groomEmail: v })} />
+                    <EditableField label="Bride's email" value={couple.brideEmail} icon={<Mail size={12} />} onSave={(v) => patch({ brideEmail: v })} />
+                    <EditableField label="Groom's phone" value={couple.groomPhone} icon={<Phone size={12} />} onSave={(v) => patch({ groomPhone: v })} />
+                    <EditableField label="Bride's phone" value={couple.bridePhone} icon={<Phone size={12} />} onSave={(v) => patch({ bridePhone: v })} />
+                    <DetailDateField label="Started prep" value={couple.prepStartDate} icon={<Calendar size={12} />} onSave={(v) => patch({ prepStartDate: v })} />
+                    <DetailDateField label="Wedding date" value={couple.weddingDate} icon={<Calendar size={12} />} onSave={(v) => patch({ weddingDate: v })} />
+                    <DetailDateField label="Last appointment" value={couple.lastAppointment} icon={<Calendar size={12} />} onSave={(v) => patch({ lastAppointment: v })} />
+                    {isAdmin ? (
+                      <div>
+                        <div className="text-[12px] mb-1" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Priest</div>
+                        <select value={couple.priest || ""} onChange={(e) => patch({ priest: e.target.value })} style={{ ...inputStyle, fontSize: "15px" }}>
+                          <option value="">— Select a priest —</option>
+                          {priests.filter((p) => p.name.trim()).map((p) => (
+                            <option key={p.id} value={p.name}>{p.name} ({p.title})</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div>
+                        <div className="text-[12px] mb-1" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>Priest</div>
+                        <div className="px-3 py-2.5 text-[15px]" style={{ fontFamily: FONT_SANS, color: ink }}>{couple.priest || "—"}</div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex justify-end mt-4">
+                    <button
+                      onClick={() => setDetailsExpanded(false)}
+                      className="flex items-center gap-1.5 text-[12px]"
+                      style={{ color: "#6E675C", fontFamily: FONT_SANS }}
+                    >
+                      <ChevronUp size={13} /> View less
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </section>

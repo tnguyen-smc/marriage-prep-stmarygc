@@ -341,6 +341,21 @@ const photoUpload = multer({
   limits: { fileSize: 15 * 1024 * 1024 },
 });
 
+// Fast path used by the home-screen cards and the profile: fetches a
+// photo straight from Drive by its file id, without reading the Sheet.
+// Loading one card per couple through the Sheet would mean one Sheets
+// read per card, which quickly hits Google's per-minute read limit.
+// A photo's file id changes whenever the photo is replaced, so the
+// browser can safely cache each one.
+router.get("/photos/:fileId", requireAuth, async (req, res) => {
+  try {
+    await downloadFileStream(req.oauth2Client, req.params.fileId, res, "image/jpeg", "private, max-age=604800, immutable");
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) res.status(e.code === 404 ? 404 : 500).json({ error: e.message });
+  }
+});
+
 router.get("/:idOrSlug/photo", requireAuth, async (req, res) => {
   try {
     const match = await findCouple(req.oauth2Client, req.params.idOrSlug);

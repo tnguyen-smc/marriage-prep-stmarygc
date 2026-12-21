@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useRef } from "react";
 import { Camera, X, Trash2, RefreshCw } from "lucide-react";
 import { ink, parchment, bronze, brick, FONT_SERIF, FONT_SANS } from "../theme.js";
 import { api } from "../api.js";
+import { useCouplePhoto } from "../data/photoCache.js";
 
 /** Shrinks a photo in the browser before upload: longest side 1200px,
  *  JPEG. Phone photos are often 3–8 MB, and this brings them down to a
@@ -32,7 +33,7 @@ async function shrinkImage(file, maxSide = 1200) {
   }
 }
 
-function initials(couple) {
+export function initials(couple) {
   const first = (name) => (name || "").trim().charAt(0).toUpperCase();
   return `${first(couple.groom)}${first(couple.bride)}`;
 }
@@ -43,32 +44,11 @@ function initials(couple) {
  * - Has a photo: clicking it opens a larger view with "Change photo" and
  *   a small, understated "Remove".
  */
-export default function CouplePhoto({ couple, onCoupleUpdated, size = 56 }) {
-  const [src, setSrc] = useState(null);
+export default function CouplePhoto({ couple, onCoupleUpdated, size = 96 }) {
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState(false);
   const fileRef = useRef(null);
-
-  // Fetch the image whenever the stored photo changes.
-  useEffect(() => {
-    let url = null;
-    let cancelled = false;
-    setSrc(null);
-    if (couple.photoFileId) {
-      api.couples.photo
-        .fetchUrl(couple.id)
-        .then((u) => {
-          url = u;
-          if (!cancelled) setSrc(u);
-          else URL.revokeObjectURL(u);
-        })
-        .catch(() => {});
-    }
-    return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [couple.id, couple.photoFileId]);
+  const src = useCouplePhoto(couple.photoFileId);
 
   const pickFile = () => fileRef.current?.click();
 
@@ -117,16 +97,16 @@ export default function CouplePhoto({ couple, onCoupleUpdated, size = 56 }) {
         style={{
           width: size,
           height: size,
-          background: hasPhoto ? "#E4DDD0" : "#F3EEE4",
-          border: hasPhoto ? "none" : "1px dashed #CFC6B6",
+          background: hasPhoto ? "#E4DDD0" : "#F1ECE3",
+          border: hasPhoto ? "1px solid #E4DDD0" : "2px dashed #D9D0C1",
         }}
       >
         {hasPhoto && src ? (
           <img src={src} alt={`${couple.groom} & ${couple.bride}`} className="w-full h-full object-cover" />
         ) : hasPhoto ? (
-          <span className="text-[15px]" style={{ fontFamily: FONT_SERIF, color: "#8A8378" }}>{initials(couple)}</span>
+          <span style={{ fontFamily: FONT_SERIF, color: "#8A8378", fontSize: Math.round(size * 0.3) }}>{initials(couple)}</span>
         ) : (
-          <Camera size={Math.round(size * 0.36)} color="#A89F8F" />
+          <Camera size={Math.round(size * 0.3)} color="#9A9182" strokeWidth={1.75} />
         )}
         {busy && (
           <span className="absolute inset-0 flex items-center justify-center text-[10px]" style={{ background: "rgba(255,255,255,0.75)", color: ink, fontFamily: FONT_SANS }}>
