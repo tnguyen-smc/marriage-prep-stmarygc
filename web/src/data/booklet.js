@@ -1,44 +1,35 @@
 import {
-  PDFDocument,
-  PDFDict,
-  PDFName,
-  PDFRef,
-  PDFStream,
-  PDFTextField,
-  PDFCheckBox,
-  PDFRadioGroup,
-  StandardFonts,
-  Duplex,
+  PDFDocument, PDFDict, PDFName, PDFRef, PDFStream,
+  PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList,
+  TextAlignment, Duplex,
 } from "pdf-lib";
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
-/* Saddle-fold (half-fold) booklet imposition.
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+/* Turns a saved form into a PDF the parish printer can handle.
  *
- * Rearranges a document onto 11x17 landscape sheets, two source pages
- * side by side, in the order a folded booklet needs. Works for any page
- * count, not just 4: the count is padded up to the next multiple of 4
- * with blanks, then sheets are laid out as
+ * Every page is drawn as a 300 dpi picture, answers included, and the
+ * printed PDF holds only those pictures. That is deliberate: the Sharp
+ * MX-6071 stops with "undefined / offending command" when a file or print
+ * driver hands it a font whose name has a space in it (Lucida Grande-Bold,
+ * for one). With no fonts in the file, there is nothing to trip on.
+ *
+ * Booklets: pages are placed two at a time on 11x17 landscape sheets in
+ * folding order. The count is padded up to a multiple of 4 with blanks:
  *
  *   sheet 1 front : last | 1          sheet 1 back : 2 | second-to-last
  *   sheet 2 front : last-2 | 3        sheet 2 back : 4 | last-3
  *   ...
  *
  * Printed double-sided (short-edge flip), stacked in order, and folded
- * down the middle as one bundle, this reads 1, 2, 3, ... straight
- * through. For counts above 4 the sheets nest inside each other, so keep
- * them in the order they come out of the printer before folding.
- *
- * Because the imposition is baked into the file, nobody has to find the
- * driver's "Booklet" checkbox — only 11x17 paper and 2-sided short-edge,
- * which can be saved as defaults on a dedicated Sharp queue.
- *
- * Filled-in answers: embedPages() copies only each page's own drawing,
- * not its form fields, so a filled form would come out blank. Before
- * imposing, the form is flattened — every filled field is drawn onto its
- * page as ordinary content — so the answers print in the booklet too.
+ * down the middle as one bundle, this reads 1, 2, 3, ... straight through.
  */
 
 const SHEET_W = 17 * 72; // 1224pt — 11x17 landscape
 const SHEET_H = 11 * 72; // 792pt
+const PRINT_DPI = 300;
 
 /** Which source page (1-based) goes in each half of each sheet side.
  *  0 means "leave this half blank". */
@@ -51,93 +42,6 @@ export function bookletPageOrder(pageCount) {
   }
   // Anything past the real page count is a blank half.
   return sides.map(([l, r]) => [l > pageCount ? 0 : l, r > pageCount ? 0 : r]);
-}
-
-// Same sizing rule as Chrome's own PDF viewer: the biggest of these sizes
-// that fits the box, so a booklet matches a normal printout.
-const FONT_STEPS = [12, 11, 10, 9, 8, 7, 6, 5, 4];
-const PADDING = 4; // pdf-lib's 1pt inset on each side plus a little room
-
-/** Text width at font size 1. pdf-lib's own measurement subtracts kerning
- *  that it then doesn't draw, which let long lines run past the edge of
- *  their box — so add up the letters one at a time instead. */
-function makeMeasure(font) {
-  const widths = new Map();
-  return (text) => {
-    let total = 0;
-    for (const ch of text) {
-      if (!widths.has(ch)) widths.set(ch, font.widthOfTextAtSize(ch, 1));
-      total += widths.get(ch);
-    }
-    return total;
-  };
-}
-
-/** Splits `text` into lines no wider than `maxWidth` (at font size 1). */
-function wrapText(text, measure, maxWidth) {
-  const lines = [];
-  const space = measure(" ");
-  for (const paragraph of text.split(/\r\n|\r|\n/)) {
-    let line = "";
-    let used = 0;
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      const w = measure(word);
-      if (line && used + space + w <= maxWidth) {
-        line += ` ${word}`;
-        used += space + w;
-        continue;
-      }
-      if (line) lines.push(line);
-      line = word;
-      used = w;
-      if (used <= maxWidth) continue;
-      // A single word wider than the box: break it wherever it runs out.
-      line = "";
-      used = 0;
-      for (const ch of word) {
-        const cw = measure(ch);
-        if (line && used + cw > maxWidth) { lines.push(line); line = ""; used = 0; }
-        line += ch;
-        used += cw;
-      }
-    }
-    lines.push(line);
-  }
-  return lines;
-}
-
-/** Largest size at which `text` fits a w x h box, with its line breaks
- *  already in place for multi-line boxes. */
-function fitText(text, font, measure, w, h, multiline) {
-  const width = Math.max(w - PADDING, 1);
-  const height = Math.max(h - PADDING, 1);
-  const smallest = FONT_STEPS[FONT_STEPS.length - 1];
-  if (!multiline) {
-    const oneLine = text.replace(/\s*[\r\n]+\s*/g, " ");
-    const oneLineWidth = measure(oneLine);
-    const size = FONT_STEPS.find((sz) => font.heightAtSize(sz) <= h - 2 && oneLineWidth * sz <= width) ?? smallest;
-    return { text: oneLine, size };
-  }
-  const lineHeight = font.heightAtSize(1) * 1.2; // pdf-lib's line spacing
-  let lines;
-  for (const size of FONT_STEPS) {
-    lines = wrapText(text, measure, width / size);
-    if (lines.length * lineHeight * size <= height) return { text: lines.join("\n"), size };
-  }
-  return { text: lines.join("\n"), size: smallest };
-}
-
-/** The built-in PDF font covers English and Spanish but not every accent
- *  (Vietnamese, for one). An answer with a letter it lacks can't be drawn
- *  at all, so swap just that letter for its plain form: ễ -> e, đ -> d. */
-function toPrintableText(text, charset) {
-  let out = "";
-  for (const ch of text.normalize("NFC")) {
-    if (/[\r\n\t]/.test(ch) || charset.has(ch.codePointAt(0))) { out += ch; continue; }
-    const plain = { "đ": "d", "Đ": "D" }[ch] ?? ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    out += [...plain].every((c) => charset.has(c.codePointAt(0))) ? plain : "?";
-  }
-  return out;
 }
 
 /** True if the widget has an appearance stream for its current state,
@@ -166,123 +70,221 @@ function dropField(doc, form, field) {
   form.acroForm.removeField(field.acroField);
 }
 
-/** Draws every filled field onto its page and removes the interactive
- *  fields. Empty fields are dropped rather than drawn, so the printed
- *  form underneath (ruled lines, boxes) shows through untouched.
- *  Returns the names of filled text fields that couldn't be drawn. */
-async function flattenFilledForm(doc) {
+/** Takes the answers out of the form's fields so they can be drawn by us.
+ *  Typed answers are returned as `answers`; checked boxes are stamped onto
+ *  the page; empty fields are dropped so the form's own lines show through.
+ *  `incomplete` is true if a filled field could not be carried over. */
+async function extractAnswers(bytes) {
+  const doc = await PDFDocument.load(bytes);
   const form = doc.getForm();
-  const fields = form.getFields();
-  const missing = [];
-  if (fields.length === 0) return missing;
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const measure = makeMeasure(font);
-  const charset = new Set(font.getCharacterSet());
+  const answers = [];
+  let incomplete = false;
 
-  for (const field of fields) {
+  const pageOf = new Map(); // widget dict -> page index
+  doc.getPages().forEach((page, index) => {
+    const annots = page.node.Annots();
+    for (let i = 0; i < (annots?.size() ?? 0); i++) pageOf.set(annots.lookup(i), index);
+  });
+
+  for (const field of form.getFields()) {
     let keep = false;
     try {
-      if (field instanceof PDFTextField) {
-        const typed = field.getText() ?? "";
-        if (typed.trim() !== "") {
-          // Fit the text to the smallest of this field's boxes.
-          const rects = field.acroField.getWidgets().map((w) => w.getRectangle());
-          const w = Math.min(...rects.map((r) => r.width));
-          const h = Math.min(...rects.map((r) => r.height));
-          const border = 2 * Math.max(0, ...field.acroField.getWidgets().map((wd) => wd.getBorderStyle()?.getWidth() ?? 0));
-          const fitted = fitText(toPrintableText(typed, charset), font, measure, w - border, h - border, field.isMultiline());
-          field.setMaxLength(undefined); // the added line breaks mustn't trip a length limit
-          field.setText(fitted.text);
-          field.setFontSize(fitted.size);
-          field.updateAppearances(font);
-          keep = true;
+      const widgets = field.acroField.getWidgets();
+      const isText = field instanceof PDFTextField;
+      if (isText || field instanceof PDFDropdown || field instanceof PDFOptionList) {
+        const text = isText ? field.getText() ?? "" : field.getSelected().join(", ");
+        if (text.trim() !== "") {
+          const multiline = isText && field.isMultiline();
+          const align = isText ? field.getAlignment() : TextAlignment.Left;
+          for (const widget of widgets) {
+            const page = pageOf.get(widget.dict);
+            if (page === undefined) incomplete = true;
+            else answers.push({ page, rect: widget.getRectangle(), text, multiline, align });
+          }
         }
       } else if (field instanceof PDFCheckBox || field instanceof PDFRadioGroup) {
         // Only checked boxes need drawing; the page already shows empty ones.
         const on = field instanceof PDFCheckBox ? field.isChecked() : !!field.getSelected();
-        keep = on && field.acroField.getWidgets().every(hasDrawableAppearance);
-        if (on && !keep) missing.push(field.getName());
+        keep = on && widgets.every(hasDrawableAppearance);
+        if (on && !keep) incomplete = true;
       } else {
-        // Signatures, dropdowns and the rest: keep only if already drawable.
-        keep = field.acroField.getWidgets().every(hasDrawableAppearance);
+        // Signatures and the rest: keep only if already drawable.
+        keep = widgets.every(hasDrawableAppearance);
       }
     } catch {
       keep = false;
-      missing.push(field.getName());
+      incomplete = true;
     }
     if (!keep) dropField(doc, form, field);
   }
 
   form.flatten({ updateFieldAppearances: false });
-  // pdf-lib only writes an embedded font into the file on save. The pages
-  // are copied out without saving, so write it now; otherwise the booklet
-  // points at a font that isn't there and other viewers garble the answers.
-  await doc.flush();
-  return missing;
+  return { bytes: await doc.save({ updateFieldAppearances: false }), answers, incomplete };
 }
 
-/** Returns { bytes, incomplete }. `incomplete` is true when some answers
- *  could not be drawn, so the screen can say so before anyone prints. */
-export async function imposeAsHalfFoldBooklet(bytes) {
-  const src = await PDFDocument.load(bytes);
-  const pageCount = src.getPageCount();
+// Same sizes Chrome's own PDF viewer uses: the biggest that fits the box.
+const FONT_STEPS = [12, 11, 10, 9, 8, 7, 6, 5, 4];
+const FONT_FAMILY = "Helvetica, Arial, 'Liberation Sans', sans-serif";
+const LINE_HEIGHT = 1.15;
+const INSET = 2; // points kept clear on each side of a box
 
-  // Bake the answers into the pages first. If a form is too unusual for
-  // pdf-lib to flatten, start over from the original bytes and lay out the
-  // form without answers, flagged as incomplete.
-  let pages = src;
-  let incomplete = false;
-  try {
-    incomplete = (await flattenFilledForm(src)).length > 0;
-  } catch (e) {
-    console.warn("Booklet: could not flatten form fields.", e);
-    pages = await PDFDocument.load(bytes);
-    incomplete = true;
+/** Splits `text` into lines no wider than `maxWidth`. */
+function wrapText(text, measure, maxWidth) {
+  const lines = [];
+  for (const paragraph of text.split(/\r\n|\r|\n/)) {
+    let line = "";
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const joined = line ? `${line} ${word}` : word;
+      if (measure(joined) <= maxWidth) { line = joined; continue; }
+      if (line) lines.push(line);
+      line = "";
+      // Usually the word now fits on its own line. If it's wider than the
+      // whole box, break it wherever it runs out of room.
+      for (const ch of word) {
+        if (line && measure(line + ch) > maxWidth) { lines.push(line); line = ""; }
+        line += ch;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/** Draws one typed answer inside its box, shrinking it to fit. */
+function drawAnswer(ctx, viewport, { rect, text, multiline, align }) {
+  const [x1, y1] = viewport.convertToViewportPoint(rect.x, rect.y);
+  const [x2, y2] = viewport.convertToViewportPoint(rect.x + rect.width, rect.y + rect.height);
+  const { scale } = viewport;
+  const left = Math.min(x1, x2) + INSET * scale;
+  const top = Math.min(y1, y2);
+  const width = Math.max(Math.abs(x2 - x1) - 2 * INSET * scale, 1);
+  const height = Math.abs(y2 - y1);
+  const measure = (s) => ctx.measureText(s).width;
+  const oneLine = text.replace(/\s*[\r\n]+\s*/g, " ");
+
+  ctx.save();
+  ctx.fillStyle = "#000000";
+  ctx.textBaseline = "alphabetic";
+  let lines;
+  let size;
+  for (const step of FONT_STEPS) {
+    size = step * scale;
+    ctx.font = `${size}px ${FONT_FAMILY}`;
+    lines = multiline ? wrapText(text, measure, width) : [oneLine];
+    const fits = multiline
+      ? lines.length * size * LINE_HEIGHT <= height - INSET * scale
+      : size * 0.95 <= height && measure(oneLine) <= width;
+    if (fits) break;
   }
 
-  const out = await PDFDocument.create();
-  const embedded = await out.embedPages(src.getPages());
-  const half = SHEET_W / 2;
+  // Multi-line answers start at the top; single lines sit mid-height.
+  let y = multiline ? top + INSET * scale / 2 + size * 0.9 : top + height / 2 + size * 0.35;
+  for (const line of lines) {
+    const spare = width - measure(line);
+    const shift = align === TextAlignment.Center ? spare / 2 : align === TextAlignment.Right ? spare : 0;
+    // maxWidth squeezes a line that is still too long at the smallest size.
+    ctx.fillText(line, left + Math.max(shift, 0), y, width);
+    y += size * LINE_HEIGHT;
+  }
+  ctx.restore();
+}
 
-  for (const [leftNum, rightNum] of bookletPageOrder(pageCount)) {
+/** Draws each page, answers included, as a JPEG. Returns
+ *  { pages: [{ jpeg, width, height }], incomplete }, sizes in points. */
+async function renderPages(savedBytes) {
+  let form;
+  try {
+    form = await extractAnswers(savedBytes);
+  } catch (e) {
+    // Too unusual to take apart: let pdf.js draw it as best it can, and
+    // flag it so the preview asks someone to check.
+    console.warn("Print: could not read the form fields.", e);
+    form = { bytes: savedBytes, answers: [], incomplete: true };
+  }
+
+  // pdf.js takes ownership of the bytes it's given, so hand it a copy.
+  const task = pdfjsLib.getDocument({ data: new Uint8Array(form.bytes).slice() });
+  try {
+    const doc = await task.promise;
+    const pages = [];
+    // One at a time: a letter page at 300 dpi is about 34 MB while drawing.
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const { width, height } = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: PRINT_DPI / 72 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext("2d");
+      await page.render({
+        canvasContext: ctx,
+        viewport,
+        intent: "print",
+        background: "#FFFFFF",
+        annotationMode: pdfjsLib.AnnotationMode.ENABLE,
+      }).promise;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (const answer of form.answers) {
+        if (answer.page === n - 1) drawAnswer(ctx, viewport, answer);
+      }
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+      // Frees the memory right away; Safari otherwise holds on to it.
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!blob) throw new Error(`Page ${n} could not be drawn.`);
+      pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height });
+    }
+    return { pages, incomplete: form.incomplete };
+  } finally {
+    task.destroy();
+  }
+}
+
+/** One picture per page, original page sizes and order. */
+async function buildNormalPdf(pages) {
+  const out = await PDFDocument.create();
+  for (const { jpeg, width, height } of pages) {
+    out.addPage([width, height]).drawImage(await out.embedJpg(jpeg), { x: 0, y: 0, width, height });
+  }
+  return out.save();
+}
+
+/** Two pages per 11x17 side, in folding order. */
+async function buildBookletPdf(pages) {
+  const out = await PDFDocument.create();
+  const half = SHEET_W / 2;
+  for (const sides of bookletPageOrder(pages.length)) {
     const sheet = out.addPage([SHEET_W, SHEET_H]);
-    for (const [slot, num] of [[0, leftNum], [1, rightNum]]) {
+    for (const [slot, num] of sides.entries()) {
       if (!num) continue; // blank half
-      const ep = embedded[num - 1];
-      // Fit each source page into its half, preserving aspect ratio,
-      // then center it there.
-      const scale = Math.min(half / ep.width, SHEET_H / ep.height);
-      const w = ep.width * scale;
-      const h = ep.height * scale;
-      sheet.drawPage(ep, {
-        x: slot * half + (half - w) / 2,
-        y: (SHEET_H - h) / 2,
-        xScale: scale,
-        yScale: scale,
+      const { jpeg, width, height } = pages[num - 1];
+      // Fit the page into its half, keeping its shape, and center it.
+      const scale = Math.min(half / width, SHEET_H / height);
+      sheet.drawImage(await out.embedJpg(jpeg), {
+        x: slot * half + (half - width * scale) / 2,
+        y: (SHEET_H - height * scale) / 2,
+        width: width * scale,
+        height: height * scale,
       });
     }
   }
-
   // Ask for 2-sided, short-edge flip. PDF viewers that honor this preset
   // the print dialog; the rest ignore it.
   out.catalog.getOrCreateViewerPreferences().setDuplex(Duplex.DuplexFlipShortEdge);
-
-  return { bytes: await out.save(), incomplete };
+  return out.save();
 }
 
-/** Decides how a form prints. Returns the 11x17 booklet for 4-page forms,
- *  and for longer or shorter ones flagged in Settings; returns null when
- *  the form should print as ordinary pages. */
+/** Saved form -> { normalBytes, bookletBytes, incomplete }. `bookletBytes`
+ *  is null unless the form is 4 pages, or is flagged as a booklet in
+ *  Settings. `incomplete` means some answers may be missing. */
 export async function preparePrint(bytes, flagged = false) {
-  let pageCount = 0;
-  try {
-    pageCount = (await PDFDocument.load(bytes)).getPageCount();
-  } catch (e) {
-    console.warn("Booklet: could not read this PDF; printing normal pages.", e);
-    return null;
-  }
-  if (pageCount === 4 || (flagged && pageCount > 1)) return imposeAsHalfFoldBooklet(bytes);
-  return null;
+  const { pages, incomplete } = await renderPages(bytes);
+  const isBooklet = pages.length === 4 || (flagged && pages.length > 1);
+  return {
+    incomplete,
+    normalBytes: await buildNormalPdf(pages),
+    bookletBytes: isBooklet ? await buildBookletPdf(pages) : null,
+  };
 }
 
 /** PDF bytes -> blob URL for printing or downloading. */

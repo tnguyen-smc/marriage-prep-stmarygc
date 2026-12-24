@@ -13,7 +13,7 @@ import BookletPreviewModal from "../components/BookletPreviewModal.jsx";
  *  `item` is { type: "template" | "custom", id, title, booklet }.
  *  Render `printPreview` somewhere in the screen that calls this. */
 export function usePrintForm(couple) {
-  // null | { bookletBytes, originalBytes, incomplete, title }
+  // null | { bookletBytes, normalBytes, incomplete, title }
   const [preview, setPreview] = useState(null);
   const frameRef = useRef(null);
 
@@ -45,10 +45,10 @@ export function usePrintForm(couple) {
   /** Fetches the saved form and starts printing it. Throws on failure. */
   const printForm = useCallback(async (item) => {
     const source = item.type === "template" ? api.couples.templateFile : api.couples.customFormFile;
-    const originalBytes = await source.fetchBytes(couple.id, item.id);
-    const booklet = await preparePrint(originalBytes, item.booklet);
-    if (booklet) setPreview({ bookletBytes: booklet.bytes, incomplete: booklet.incomplete, originalBytes, title: item.title });
-    else printBytes(originalBytes);
+    const saved = await source.fetchBytes(couple.id, item.id);
+    const { bookletBytes, normalBytes, incomplete } = await preparePrint(saved, item.booklet);
+    if (bookletBytes) setPreview({ bookletBytes, normalBytes, incomplete, title: item.title });
+    else printBytes(normalBytes);
   }, [couple.id, printBytes]);
 
   const closePreview = useCallback(() => setPreview(null), []);
@@ -60,7 +60,7 @@ export function usePrintForm(couple) {
       bookletBytes={preview.bookletBytes}
       incomplete={preview.incomplete}
       onPrintBooklet={() => printBytes(preview.bookletBytes)}
-      onPrintNormal={() => printBytes(preview.originalBytes)}
+      onPrintNormal={() => printBytes(preview.normalBytes)}
       onClose={closePreview}
     />
   );
