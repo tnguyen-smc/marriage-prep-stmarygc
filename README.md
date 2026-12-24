@@ -31,7 +31,7 @@ This copy is **pre-configured** for:
 
 Both URLs are already set in `web/vite.config.js`, `web/src/api.js`, and
 `render.yaml`, so you can drop these files into the repo as-is — no path
-editing required.
+editing required..
 
 **What you still have to do once:**
 
