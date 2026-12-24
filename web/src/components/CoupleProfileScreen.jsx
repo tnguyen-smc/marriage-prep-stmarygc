@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
   ChevronLeft, ChevronDown, ChevronUp, Calendar, Mail, Phone, FileText, Upload, Trash2,
-  Plus, Check, Pencil, Archive, ExternalLink, Link2, ClipboardList
+  Plus, Check, Pencil, Archive, ExternalLink, Link2, ClipboardList, Printer
 } from "lucide-react";
 import { ink, sage, bronze, brick, FONT_SERIF, FONT_SANS, inputStyle } from "../theme.js";
 import { formatDate, STATUS_STYLES } from "../data/helpers.js";
@@ -12,6 +12,7 @@ import UploadDocumentModal from "./UploadDocumentModal.jsx";
 import DateTextInput from "./DateTextInput.jsx";
 import CouplePhoto from "./CouplePhoto.jsx";
 import { api, API_URL } from "../api.js";
+import { usePrintForm } from "../hooks/usePrintForm.jsx";
 
 const REQUIREMENTS_ITEMS = [
   { key: "greenWitnessForm", label: "Green Witness Form" },
@@ -135,7 +136,34 @@ function MeetingRow({ item, value, onSave }) {
   );
 }
 
-function CustomFormRow({ form, coupleId, onRename, onRemove }) {
+/** Same print flow as the form-filling screen, 11x17 preview included. */
+function PrintFormButton({ item, printForm }) {
+  const [preparing, setPreparing] = useState(false);
+  const handleClick = async () => {
+    setPreparing(true);
+    try {
+      await printForm(item);
+    } catch (e) {
+      alert(`Couldn't prepare "${item.title}" for printing: ${e.message}`);
+    } finally {
+      setPreparing(false);
+    }
+  };
+  return (
+    <button
+      onClick={handleClick}
+      disabled={preparing}
+      aria-label={`Print ${item.title}`}
+      className="flex items-center gap-1.5 text-[12px] mr-2"
+      style={{ color: "#6E675C", fontFamily: FONT_SANS }}
+    >
+      <Printer size={13} />
+      {preparing ? "Preparing…" : "Print"}
+    </button>
+  );
+}
+
+function CustomFormRow({ form, coupleId, printForm, onRename, onRemove }) {
   const [title, setTitle] = useState(form.title);
 
   const commit = () => {
@@ -156,6 +184,7 @@ function CustomFormRow({ form, coupleId, onRename, onRemove }) {
         />
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">
+        <PrintFormButton item={{ type: "custom", id: form.id, title: form.title, booklet: !!form.booklet }} printForm={printForm} />
         <a
           href={`${API_URL}/api/couples/${coupleId}/customForms/${form.id}/file`}
           target="_blank"
@@ -188,6 +217,7 @@ export default function CoupleProfileScreen({ couple, templates, priests, isAdmi
   const [copied, setCopied] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const successTimer = useRef(null);
+  const { printForm, printPreview } = usePrintForm(couple);
 
   const assigned = templates.filter((t) => couple.templateIds.includes(t.id));
   const unassigned = templates.filter((t) => !couple.templateIds.includes(t.id));
@@ -298,6 +328,7 @@ export default function CoupleProfileScreen({ couple, templates, priests, isAdmi
 
   return (
     <div className="min-h-screen" style={{ background: "#FAF7F0" }}>
+      {printPreview}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-4 border-b" style={{ borderColor: "#E4DDD0", background: "#FFFFFF" }}>
         <div className="flex items-center gap-4 min-w-0">
@@ -472,6 +503,7 @@ export default function CoupleProfileScreen({ couple, templates, priests, isAdmi
                       </div>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
+                      <PrintFormButton item={{ type: "template", id: t.id, title: t.title, booklet: !!t.booklet }} printForm={printForm} />
                       <a
                         href={`${API_URL}/api/couples/${couple.id}/templates/${t.id}/file`}
                         target="_blank"
@@ -494,7 +526,7 @@ export default function CoupleProfileScreen({ couple, templates, priests, isAdmi
                 );
               })}
               {couple.customForms.map((f) => (
-                <CustomFormRow key={f.id} form={f} coupleId={couple.id} onRename={renameCustomForm} onRemove={removeCustomForm} />
+                <CustomFormRow key={f.id} form={f} coupleId={couple.id} printForm={printForm} onRename={renameCustomForm} onRemove={removeCustomForm} />
               ))}
             </div>
           )}

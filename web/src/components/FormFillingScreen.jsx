@@ -7,8 +7,7 @@ import "pdfjs-dist/web/pdf_viewer.css";
 import { ink, sage, bronze, brick, FONT_SERIF, FONT_SANS } from "../theme.js";
 import { formatDate } from "../data/helpers.js";
 import { api } from "../api.js";
-import { imposeAsHalfFoldBooklet, toPdfBlobUrl } from "../data/booklet.js";
-import BookletPreviewModal from "./BookletPreviewModal.jsx";
+import { usePrintForm } from "../hooks/usePrintForm.jsx";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -104,7 +103,10 @@ function PdfPage({ pdfDoc, pageNumber, containerWidth }) {
   }, [pdfDoc, pageNumber, containerWidth]);
 
   return (
-    <div className="pdfViewer mx-auto" style={{ width: "fit-content" }}>
+    // PDF.js gives every field a higher z-index than the one before, so a
+    // long form's fields would show through on top of any dialog.
+    // `isolation` keeps that stacking inside the page.
+    <div className="pdfViewer mx-auto" style={{ width: "fit-content", isolation: "isolate" }}>
       <div ref={pageDivRef} className="page relative shadow-sm bg-white" style={{ width: "fit-content" }}>
         <canvas ref={canvasRef} className="block" />
         <div ref={layerRef} className="annotationLayer absolute top-0 left-0" />
@@ -148,10 +150,7 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
   const [saveStatus, setSaveStatus] = useState("idle"); // idle | saving | saved | error
   const [printStatus, setPrintStatus] = useState("idle"); // idle | preparing | error
   const [errorMessage, setErrorMessage] = useState(null);
-  // The 11x17 layout waiting to be printed:
-  // null | { bookletBytes, originalBytes, incomplete, title }
-  const [bookletPreview, setBookletPreview] = useState(null);
-  const printFrameRef = useRef(null);
+  const { printForm, printPreview } = usePrintForm(couple);
   // Keys ("type:id") of every form with unsaved edits — not just the one
   // on screen. Forms stay loaded in docCacheRef when you switch away, so
   // their edits are still sitting in memory unsaved; tracking a single
@@ -327,39 +326,9 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
     }
   }, [dirtyItems, saveItem, onBack]);
 
-  // Hands a PDF to the browser's own native PDF viewer (via a hidden
-  // iframe), which has real print support built in. The iframe stays
-  // until the next print: removing it on a timer could cancel a print
-  // dialog that's still open while someone picks paper settings.
-  const clearPrintFrame = useCallback(() => {
-    if (!printFrameRef.current) return;
-    printFrameRef.current.iframe.remove();
-    URL.revokeObjectURL(printFrameRef.current.url);
-    printFrameRef.current = null;
-  }, []);
-  useEffect(() => clearPrintFrame, [clearPrintFrame]);
-
-  const printBytes = useCallback((bytes) => {
-    clearPrintFrame();
-    const url = toPdfBlobUrl(bytes);
-    const iframe = document.createElement("iframe");
-    Object.assign(iframe.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
-    iframe.onload = () => {
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-    };
-    iframe.src = url;
-    printFrameRef.current = { iframe, url };
-    document.body.appendChild(iframe);
-  }, [clearPrintFrame]);
-
-  // Prints exactly what's saved in Drive right now — not whatever's
-  // sitting unsaved in the in-page editor — by fetching the couple's
-  // copy fresh. 4-page forms (and any form flagged as a booklet in
-  // Settings) open an 11x17 preview first; the rest go straight to the
-  // print dialog. This deliberately bypasses our own canvas+AnnotationLayer renderer, so
-  // there's no risk of the same ghosting/overlap issue showing up on a
-  // printed page.
+  // Prints exactly what's saved in Drive, not whatever's sitting unsaved
+  // in the in-page editor. The rest of the print flow is shared with the
+  // couple's profile page: see ../hooks/usePrintForm.jsx.
   const handlePrint = useCallback(async () => {
     if (!activeItem) return;
     setPrintStatus("preparing");
@@ -376,20 +345,13 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
           return;
         }
       }
-      const fetchBytes = activeItem.type === "template" ? api.couples.templateFile.fetchBytes : api.couples.customFormFile.fetchBytes;
-      const buf = await fetchBytes(couple.id, activeItem.id);
-      if (pdfDoc?.numPages === 4 || (activeItem.booklet && pdfDoc?.numPages > 1)) {
-        const { bytes, incomplete } = await imposeAsHalfFoldBooklet(buf);
-        setBookletPreview({ bookletBytes: bytes, originalBytes: buf, incomplete, title: activeItem.title });
-      } else {
-        printBytes(buf);
-      }
+      await printForm(activeItem);
       setPrintStatus("idle");
     } catch (e) {
       setErrorMessage(e.message);
       setPrintStatus("error");
     }
-  }, [couple.id, activeItem, pdfDoc, dirty, handleSave, printBytes]);
+  }, [activeItem, dirty, handleSave, printForm]);
 
   const numPages = pdfDoc?.numPages || 0;
   const goPrev = () => setPageNumber((p) => Math.max(1, p - 1));
@@ -397,15 +359,7 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
 
   return (
     <div className="h-screen flex flex-col" style={{ background: "#FAF7F0" }}>
-      {bookletPreview && (
-        <BookletPreviewModal
-          {...bookletPreview}
-          fileName={`${bookletPreview.title} - ${couple.groom} and ${couple.bride} - 11x17`}
-          onPrintBooklet={() => printBytes(bookletPreview.bookletBytes)}
-          onPrintNormal={() => printBytes(bookletPreview.originalBytes)}
-          onClose={() => setBookletPreview(null)}
-        />
-      )}
+      {printPreview}
       {exitPrompt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-5" style={{ background: "rgba(35,31,26,0.35)" }}>
           <div className="w-full max-w-[400px] rounded-xl p-6" style={{ background: "#FFFFFF" }}>

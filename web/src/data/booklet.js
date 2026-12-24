@@ -270,6 +270,21 @@ export async function imposeAsHalfFoldBooklet(bytes) {
   return { bytes: await out.save(), incomplete };
 }
 
+/** Decides how a form prints. Returns the 11x17 booklet for 4-page forms,
+ *  and for longer or shorter ones flagged in Settings; returns null when
+ *  the form should print as ordinary pages. */
+export async function preparePrint(bytes, flagged = false) {
+  let pageCount = 0;
+  try {
+    pageCount = (await PDFDocument.load(bytes)).getPageCount();
+  } catch (e) {
+    console.warn("Booklet: could not read this PDF; printing normal pages.", e);
+    return null;
+  }
+  if (pageCount === 4 || (flagged && pageCount > 1)) return imposeAsHalfFoldBooklet(bytes);
+  return null;
+}
+
 /** PDF bytes -> blob URL for printing or downloading. */
 export function toPdfBlobUrl(bytes) {
   return URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
