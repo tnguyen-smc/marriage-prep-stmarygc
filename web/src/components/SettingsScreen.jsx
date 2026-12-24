@@ -82,7 +82,7 @@ function PriestRow({ priest, onSaved, onRemoved }) {
 function TemplateRow({ template, onRenamed, onDeleted }) {
   const [title, setTitle] = useState(template.title);
   // Whether Print should impose this form onto 11x17 sheets for
-  // half-fold booklet printing. Off unless someone turns it on here.
+  // half-fold booklet printing. 4-page forms do this regardless.
   const [booklet, setBooklet] = useState(!!template.booklet);
   const [saving, setSaving] = useState(false);
   const [replacing, setReplacing] = useState(false);
@@ -498,7 +498,7 @@ export default function SettingsScreen({ templates, priests, onBack, onTemplates
         <div>
           <h2 className="text-[16px] mb-1.5" style={{ fontFamily: FONT_SANS, color: ink, fontWeight: 600 }}>Existing templates</h2>
           <p className="text-[12px] mb-3 leading-snug" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>
-            Pages are paired onto 11x17 sheets in folding order. Print 2-sided, short-edge flip, then fold down the middle. Leave off for ordinary one-page-per-sheet printing.
+            4-page forms always print as an 11x17 half-fold booklet. Turn the booklet setting on for any longer form that should print that way too. Print 2-sided, short-edge flip, then fold down the middle.
           </p>
           {templates.length === 0 ? (
             <div className="text-[13px]" style={{ color: "#8A8378", fontFamily: FONT_SANS }}>No templates uploaded yet.</div>

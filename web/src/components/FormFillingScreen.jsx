@@ -7,7 +7,8 @@ import "pdfjs-dist/web/pdf_viewer.css";
 import { ink, sage, bronze, brick, FONT_SERIF, FONT_SANS } from "../theme.js";
 import { formatDate } from "../data/helpers.js";
 import { api } from "../api.js";
-import { toPrintableBlobUrl } from "../data/booklet.js";
+import { imposeAsHalfFoldBooklet, toPdfBlobUrl } from "../data/booklet.js";
+import BookletPreviewModal from "./BookletPreviewModal.jsx";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -147,6 +148,10 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
   const [saveStatus, setSaveStatus] = useState("idle"); // idle | saving | saved | error
   const [printStatus, setPrintStatus] = useState("idle"); // idle | preparing | error
   const [errorMessage, setErrorMessage] = useState(null);
+  // The 11x17 layout waiting to be printed:
+  // null | { bookletBytes, originalBytes, incomplete, title }
+  const [bookletPreview, setBookletPreview] = useState(null);
+  const printFrameRef = useRef(null);
   // Keys ("type:id") of every form with unsaved edits — not just the one
   // on screen. Forms stay loaded in docCacheRef when you switch away, so
   // their edits are still sitting in memory unsaved; tracking a single
@@ -322,11 +327,37 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
     }
   }, [dirtyItems, saveItem, onBack]);
 
+  // Hands a PDF to the browser's own native PDF viewer (via a hidden
+  // iframe), which has real print support built in. The iframe stays
+  // until the next print: removing it on a timer could cancel a print
+  // dialog that's still open while someone picks paper settings.
+  const clearPrintFrame = useCallback(() => {
+    if (!printFrameRef.current) return;
+    printFrameRef.current.iframe.remove();
+    URL.revokeObjectURL(printFrameRef.current.url);
+    printFrameRef.current = null;
+  }, []);
+  useEffect(() => clearPrintFrame, [clearPrintFrame]);
+
+  const printBytes = useCallback((bytes) => {
+    clearPrintFrame();
+    const url = toPdfBlobUrl(bytes);
+    const iframe = document.createElement("iframe");
+    Object.assign(iframe.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
+    iframe.onload = () => {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    };
+    iframe.src = url;
+    printFrameRef.current = { iframe, url };
+    document.body.appendChild(iframe);
+  }, [clearPrintFrame]);
+
   // Prints exactly what's saved in Drive right now — not whatever's
   // sitting unsaved in the in-page editor — by fetching the couple's
-  // copy fresh and handing it to the browser's own native PDF viewer
-  // (via a hidden iframe), which has real print support built in. This
-  // deliberately bypasses our own canvas+AnnotationLayer renderer, so
+  // copy fresh. 4-page forms (and any form flagged as a booklet in
+  // Settings) open an 11x17 preview first; the rest go straight to the
+  // print dialog. This deliberately bypasses our own canvas+AnnotationLayer renderer, so
   // there's no risk of the same ghosting/overlap issue showing up on a
   // printed page.
   const handlePrint = useCallback(async () => {
@@ -347,33 +378,18 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
       }
       const fetchBytes = activeItem.type === "template" ? api.couples.templateFile.fetchBytes : api.couples.customFormFile.fetchBytes;
       const buf = await fetchBytes(couple.id, activeItem.id);
-      // Only forms flagged "Print as a half-fold booklet" in Settings
-      // get imposed onto 11x17 sheets; everything else is printed
-      // exactly as-is. See ../data/booklet.js.
-      const blobUrl = await toPrintableBlobUrl(buf, activeItem.booklet);
-      const iframe = document.createElement("iframe");
-      iframe.style.position = "fixed";
-      iframe.style.right = "0";
-      iframe.style.bottom = "0";
-      iframe.style.width = "0";
-      iframe.style.height = "0";
-      iframe.style.border = "0";
-      iframe.src = blobUrl;
-      iframe.onload = () => {
-        setPrintStatus("idle");
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
-        setTimeout(() => {
-          document.body.removeChild(iframe);
-          URL.revokeObjectURL(blobUrl);
-        }, 60000);
-      };
-      document.body.appendChild(iframe);
+      if (pdfDoc?.numPages === 4 || (activeItem.booklet && pdfDoc?.numPages > 1)) {
+        const { bytes, incomplete } = await imposeAsHalfFoldBooklet(buf);
+        setBookletPreview({ bookletBytes: bytes, originalBytes: buf, incomplete, title: activeItem.title });
+      } else {
+        printBytes(buf);
+      }
+      setPrintStatus("idle");
     } catch (e) {
       setErrorMessage(e.message);
       setPrintStatus("error");
     }
-  }, [couple.id, activeItem, dirty, handleSave]);
+  }, [couple.id, activeItem, pdfDoc, dirty, handleSave, printBytes]);
 
   const numPages = pdfDoc?.numPages || 0;
   const goPrev = () => setPageNumber((p) => Math.max(1, p - 1));
@@ -381,6 +397,15 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
 
   return (
     <div className="h-screen flex flex-col" style={{ background: "#FAF7F0" }}>
+      {bookletPreview && (
+        <BookletPreviewModal
+          {...bookletPreview}
+          fileName={`${bookletPreview.title} - ${couple.groom} and ${couple.bride} - 11x17`}
+          onPrintBooklet={() => printBytes(bookletPreview.bookletBytes)}
+          onPrintNormal={() => printBytes(bookletPreview.originalBytes)}
+          onClose={() => setBookletPreview(null)}
+        />
+      )}
       {exitPrompt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-5" style={{ background: "rgba(35,31,26,0.35)" }}>
           <div className="w-full max-w-[400px] rounded-xl p-6" style={{ background: "#FFFFFF" }}>
@@ -443,6 +468,9 @@ export default function FormFillingScreen({ couple, templates, onBack }) {
               <span className="hidden sm:flex items-center gap-1.5 text-[13px]" style={{ color: sage, fontFamily: FONT_SANS }}>
                 <Check size={14} /> Saved to Drive
               </span>
+            )}
+            {printStatus === "error" && (
+              <span className="text-[13px]" style={{ color: brick, fontFamily: FONT_SANS }}>Couldn't prepare the printout: {errorMessage}</span>
             )}
             {saveStatus === "error" && (
               <span className="hidden sm:inline text-[13px]" style={{ color: brick, fontFamily: FONT_SANS }}>{errorMessage}</span>
